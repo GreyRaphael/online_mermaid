@@ -10,14 +10,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"golang.org/x/crypto/bcrypt"
 )
 
 const DefaultAdminPassword = "Admin1984"
 
 var (
-	Version   = "v1.1.2"
+	Version   = "v1.2.0"
 	GitCommit = "dev"
 	BuildDate = "unknown"
 )
@@ -45,12 +43,8 @@ type Config struct {
 	Addr         string
 	DBPath       string
 	Username     string
-	PasswordHash []byte
 	SessionTTL   time.Duration
 	SecureCookie bool
-	// HasExplicitPasswordHash is true when --password-hash or
-	// ONLINE_MERMAID_ADMIN_PASSWORD_HASH was explicitly provided.
-	HasExplicitPasswordHash bool
 }
 
 var ErrVersionRequested = errors.New("version requested")
@@ -67,8 +61,6 @@ func Parse(args []string) (Config, error) {
 	fs.StringVar(&cfg.Addr, "addr", envOr("ONLINE_MERMAID_ADDR", "0.0.0.0:8850"), "HTTP listen address")
 	fs.StringVar(&cfg.DBPath, "db-path", envOr("ONLINE_MERMAID_DB", ""), "SQLite database file path")
 	fs.StringVar(&cfg.Username, "admin-user", envOr("ONLINE_MERMAID_ADMIN_USERNAME", "admin"), "administrator username")
-	passwordHash := os.Getenv("ONLINE_MERMAID_ADMIN_PASSWORD_HASH")
-	fs.StringVar(&passwordHash, "password-hash", passwordHash, "administrator bcrypt password hash")
 	fs.StringVar(&sessionTTL, "session-ttl", envOr("ONLINE_MERMAID_SESSION_TTL", "72h"), "session lifetime")
 	fs.BoolVar(&cfg.SecureCookie, "secure-cookie", envBool("ONLINE_MERMAID_SECURE_COOKIE", false), "mark session cookie Secure")
 
@@ -83,14 +75,6 @@ func Parse(args []string) (Config, error) {
 	cfg.Username = strings.TrimSpace(cfg.Username)
 	if cfg.Username == "" {
 		return Config{}, errors.New("admin username cannot be empty")
-	}
-
-	if passwordHash != "" {
-		if _, err := bcrypt.Cost([]byte(passwordHash)); err != nil {
-			return Config{}, fmt.Errorf("invalid bcrypt password hash: %w", err)
-		}
-		cfg.PasswordHash = []byte(passwordHash)
-		cfg.HasExplicitPasswordHash = true
 	}
 
 	var err error
