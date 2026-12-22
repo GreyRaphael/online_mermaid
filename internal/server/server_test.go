@@ -262,3 +262,137 @@ func TestSystemUpdateAPI(t *testing.T) {
 		t.Fatalf("expected latest version v1.0.4, got %s", checkRes.LatestVersion)
 	}
 }
+
+func TestForcedPasswordChangeFlow(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "forced.db")
+	database, err := db.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer database.Close()
+
+	ctx := context.Background()
+	state, err := database.EnsureAdminAuth(ctx, "Admin1984")
+	if err != nil {
+		t.Fatalf("EnsureAdminAuth: %v", err)
+	}
+	sessions := auth.NewStore(time.Hour, false)
+	authHandler := auth.NewHandler(
+		"admin",
+		state.PasswordHash,
+		sessions,
+		auth.NewLoginLimiter(10, time.Minute),
+		auth.WithMustChangePassword(state.MustChangePassword),
+		auth.WithPasswordSaver(database.SaveAdminPassword),
+		auth.WithChangePasswordLimiter(auth.NewLoginLimiter(20, time.Minute)),
+	)
+	assets, _ := webui.Dist()
+	srv := server.New(server.Config{
+		Addr:     "127.0.0.1:0",
+		Auth:     authHandler,
+		Sessions: sessions,
+		DB:       database,
+		Assets:   assets,
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	jar, _ := cookiejar.New(nil)
+	client := ts.Client()
+	client.Jar = jar
+
+	// Login with default password
+	loginBody, _ := json.Marshal(map[string]string{"username": "admin", "password": "Admin1984"})
+	resp, err := client.Post(ts.URL+"/api/auth/login", "application/json", bytes.NewReader(loginBody))
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	var loginRes struct {
+		Authenticated      bool `json:"authenticated"`
+		MustChangePassword bool `json:"mustChangePassword"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&loginRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !loginRes.Authenticated || !loginRes.MustChangePassword {
+		t.Fatalf("unexpected login response: status=%d body=%+v", resp.StatusCode, loginRes)
+	}
+	oldCookies := resp.Cookies()
+
+	// Business endpoints must be blocked with 403 password_change_required
+	resp, err = client.Get(ts.URL + "/api/diagrams")
+	if err != nil {
+		t.Fatalf("get diagrams blocked: %v", err)
+	}
+	var errRes struct {
+		Code string `json:"code"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&errRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden || errRes.Code != "password_change_required" {
+		t.Fatalf("expected 403 password_change_required, got status=%d code=%q", resp.StatusCode, errRes.Code)
+	}
+
+	// Wrong current password rejected
+	badChange, _ := json.Marshal(map[string]string{"currentPassword": "wrong", "newPassword": "NewPassword2026"})
+	resp, err = client.Post(ts.URL+"/api/auth/change-password", "application/json", bytes.NewReader(badChange))
+	if err != nil {
+		t.Fatalf("bad change password: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on wrong currentPassword, got %d", resp.StatusCode)
+	}
+
+	// Valid password change succeeds and rotates session
+	goodChange, _ := json.Marshal(map[string]string{"currentPassword": "Admin1984", "newPassword": "NewPassword2026"})
+	resp, err = client.Post(ts.URL+"/api/auth/change-password", "application/json", bytes.NewReader(goodChange))
+	if err != nil {
+		t.Fatalf("good change password: %v", err)
+	}
+	var changeRes struct {
+		Authenticated      bool `json:"authenticated"`
+		MustChangePassword bool `json:"mustChangePassword"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&changeRes)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !changeRes.Authenticated || changeRes.MustChangePassword {
+		t.Fatalf("unexpected change response: status=%d body=%+v", resp.StatusCode, changeRes)
+	}
+
+	// Old session cookie must be invalidated
+	oldReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/diagrams", nil)
+	for _, c := range oldCookies {
+		oldReq.AddCookie(c)
+	}
+	oldResp, err := http.DefaultClient.Do(oldReq)
+	if err != nil {
+		t.Fatalf("old cookie request: %v", err)
+	}
+	oldResp.Body.Close()
+	if oldResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected old cookie to return 401, got %d", oldResp.StatusCode)
+	}
+
+	// New session cookie can now access business endpoints
+	resp, err = client.Get(ts.URL + "/api/diagrams")
+	if err != nil {
+		t.Fatalf("get diagrams after change: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 after password change, got %d", resp.StatusCode)
+	}
+
+	// Persisted DB state reflects updated hash and mustChangePassword=false
+	reloaded, err := database.EnsureAdminAuth(ctx, "Admin1984")
+	if err != nil {
+		t.Fatalf("reload EnsureAdminAuth: %v", err)
+	}
+	if reloaded.MustChangePassword {
+		t.Fatal("expected persisted mustChangePassword=false")
+	}
+	if err := bcrypt.CompareHashAndPassword(reloaded.PasswordHash, []byte("NewPassword2026")); err != nil {
+		t.Fatalf("persisted hash does not match NewPassword2026: %v", err)
+	}
+}

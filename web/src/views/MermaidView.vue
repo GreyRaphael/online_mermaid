@@ -12,6 +12,7 @@ import {
 import type { Diagram, DiagramMeta } from '@/api/types'
 import { useTheme } from '@/composables/useTheme'
 import { iconSvg } from '@/utils/icons'
+import ChangePasswordModal from '@/components/ChangePasswordModal.vue'
 import Sidebar from '@/components/Sidebar.vue'
 import DiagramEditor from '@/components/DiagramEditor.vue'
 import DiagramPreview from '@/components/DiagramPreview.vue'
@@ -56,6 +57,7 @@ const mobileSidebarOpen = ref(false)
 const sidebarCollapsed = ref(false)
 const userMenuOpen = ref(false)
 const updateModalOpen = ref(false)
+const changePasswordModalOpen = ref(false)
 const signingOut = ref(false)
 
 function handleViewportChange() {
@@ -313,6 +315,15 @@ async function handleSave() {
   }
 }
 
+function handleOpenChangePassword() {
+  userMenuOpen.value = false
+  changePasswordModalOpen.value = true
+}
+
+function handlePasswordChanged() {
+  showToast('密码修改成功，请妥善保管新密码')
+}
+
 function handleOpenUpdate() {
   userMenuOpen.value = false
   updateModalOpen.value = true
@@ -509,6 +520,16 @@ onBeforeUnmount(() => {
                   class="dropdown-item"
                   type="button"
                   role="menuitem"
+                  @click="handleOpenChangePassword"
+                >
+                  <span v-html="iconSvg('key', 15)"></span>
+                  <span>修改密码</span>
+                </button>
+
+                <button
+                  class="dropdown-item"
+                  type="button"
+                  role="menuitem"
                   @click="handleOpenUpdate"
                 >
                   <span v-html="iconSvg('refresh-cw', 15)"></span>
@@ -580,6 +601,13 @@ onBeforeUnmount(() => {
       :current-version="version"
       @close="updateModalOpen = false"
       @toast="showToast"
+    />
+
+    <!-- Change Password Modal -->
+    <ChangePasswordModal
+      :open="changePasswordModalOpen"
+      @close="changePasswordModalOpen = false"
+      @changed="handlePasswordChanged"
     />
 
     <!-- Global Toast Notification -->

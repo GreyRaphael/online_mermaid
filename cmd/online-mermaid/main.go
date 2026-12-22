@@ -55,9 +55,6 @@ func runServer(args []string) error {
 	if err != nil {
 		return err
 	}
-	if cfg.UsingDefaultPassword {
-		slog.Warn("no admin password hash configured; using default password 'admin123' — set ONLINE_MERMAID_ADMIN_PASSWORD_HASH or --password-hash to change it")
-	}
 
 	database, err := db.Open(cfg.DBPath)
 	if err != nil {
@@ -69,13 +66,40 @@ func runServer(args []string) error {
 		slog.Warn("ensure default diagram error", "error", err)
 	}
 
+	passwordHash := cfg.PasswordHash
+	mustChangePassword := false
+	if !cfg.HasExplicitPasswordHash {
+		authState, err := database.EnsureAdminAuth(context.Background(), config.DefaultAdminPassword)
+		if err != nil {
+			return fmt.Errorf("admin auth error: %w", err)
+		}
+		passwordHash = authState.PasswordHash
+		mustChangePassword = authState.MustChangePassword
+		if authState.Seeded || authState.MustChangePassword {
+			slog.Warn("================================================================")
+			slog.Warn("⚠️  当前管理员账号正在使用默认初始密码，请首次登录后立即修改！")
+			slog.Warn("    用户名: " + cfg.Username)
+			slog.Warn("    在修改默认密码前，系统将拦截所有业务操作。")
+			slog.Warn("================================================================")
+		}
+	}
+
 	assets, err := webui.Dist()
 	if err != nil {
 		return fmt.Errorf("frontend assets error: %w", err)
 	}
 
 	sessions := auth.NewStore(cfg.SessionTTL, cfg.SecureCookie)
-	authHandler := auth.NewHandler(cfg.Username, cfg.PasswordHash, sessions, auth.NewLoginLimiter(10, time.Minute))
+	authHandler := auth.NewHandler(
+		cfg.Username,
+		passwordHash,
+		sessions,
+		auth.NewLoginLimiter(10, time.Minute),
+		auth.WithMustChangePassword(mustChangePassword),
+		auth.WithExplicitPassword(cfg.HasExplicitPasswordHash),
+		auth.WithPasswordSaver(database.SaveAdminPassword),
+		auth.WithChangePasswordLimiter(auth.NewLoginLimiter(20, time.Minute)),
+	)
 
 	app := server.New(server.Config{
 		Addr:         cfg.Addr,

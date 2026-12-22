@@ -33,20 +33,25 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("POST /api/auth/login", cfg.Auth.Login)
 	mux.HandleFunc("GET /api/auth/session", cfg.Auth.Session)
 
-	// Protected routes
+	// Authenticated routes allowed even while mustChangePassword is true
 	mux.Handle("POST /api/auth/logout", cfg.Sessions.Require(http.HandlerFunc(cfg.Auth.Logout)))
+	mux.Handle("POST /api/auth/change-password", cfg.Sessions.Require(http.HandlerFunc(cfg.Auth.ChangePassword)))
+
+	requireReady := func(next http.Handler) http.Handler {
+		return cfg.Sessions.Require(cfg.Auth.RequirePasswordChanged(next))
+	}
 
 	// Diagram management API
-	mux.Handle("GET /api/diagrams", cfg.Sessions.Require(listDiagramsHandler(cfg.DB)))
-	mux.Handle("POST /api/diagrams", cfg.Sessions.Require(createDiagramHandler(cfg.DB)))
-	mux.Handle("GET /api/diagrams/{id}", cfg.Sessions.Require(getDiagramHandler(cfg.DB)))
-	mux.Handle("PUT /api/diagrams/{id}", cfg.Sessions.Require(updateDiagramHandler(cfg.DB)))
-	mux.Handle("DELETE /api/diagrams/{id}", cfg.Sessions.Require(deleteDiagramHandler(cfg.DB)))
-	mux.Handle("POST /api/diagrams/{id}/duplicate", cfg.Sessions.Require(duplicateDiagramHandler(cfg.DB)))
+	mux.Handle("GET /api/diagrams", requireReady(listDiagramsHandler(cfg.DB)))
+	mux.Handle("POST /api/diagrams", requireReady(createDiagramHandler(cfg.DB)))
+	mux.Handle("GET /api/diagrams/{id}", requireReady(getDiagramHandler(cfg.DB)))
+	mux.Handle("PUT /api/diagrams/{id}", requireReady(updateDiagramHandler(cfg.DB)))
+	mux.Handle("DELETE /api/diagrams/{id}", requireReady(deleteDiagramHandler(cfg.DB)))
+	mux.Handle("POST /api/diagrams/{id}/duplicate", requireReady(duplicateDiagramHandler(cfg.DB)))
 
 	// System update API
-	mux.Handle("GET /api/system/update/check", cfg.Sessions.Require(checkUpdateHandler()))
-	mux.Handle("POST /api/system/update/apply", cfg.Sessions.Require(applyUpdateHandler()))
+	mux.Handle("GET /api/system/update/check", requireReady(checkUpdateHandler()))
+	mux.Handle("POST /api/system/update/apply", requireReady(applyUpdateHandler()))
 
 	// Fallback for unmatched API routes
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {

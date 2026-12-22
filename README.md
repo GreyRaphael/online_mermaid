@@ -121,29 +121,26 @@ tar -zxvf online-mermaid-v1.0.0-linux-amd64.tar.gz
 chmod +x online-mermaid
 ```
 
-### 2. 生成管理员密码哈希
+### 2. 首次启动与默认管理员密码
 
-使用内置的交互式命令生成加密密码，避免明文密码出现在 shell 历史记录中：
+程序启动时默认使用单管理员账号，**无需再提前通过 CLI 生成密码哈希**：
 
-```bash
-./online-mermaid hash-password
-```
+- 默认用户名：`admin`
+- 默认初始密码：`Admin1984`
 
-输入自定义密码后，程序将输出类似于 `$2a$10$e8Z...` 的 bcrypt 哈希字符串。
+首次启动时，后端会自动将默认密码哈希写入 SQLite 的 `app_settings` 表，并标记为「必须修改密码」。首次登录后页面会弹出不可跳过的改密窗口，完成改密前所有业务接口都会被拦截（`403 password_change_required`）。修改后的新密码会持久化保存在数据库中，重启后继续生效。
 
-> 💡 **提示**：若未配置密码哈希，程序默认使用用户名 `admin` / 密码 `admin123` 启动。
+> 💡 **可选**：如需在启动时直接指定自定义密码哈希，仍可使用 `./online-mermaid hash-password` 生成哈希并通过 `--password-hash` 或 `ONLINE_MERMAID_ADMIN_PASSWORD_HASH` 传入（此时首次登录不会强制改密）。
 
 ### 3. 运行服务
 
-#### 方式 A：前台直接启动
+#### 方式 A：前台直接启动（零配置）
 ```bash
-export ONLINE_MERMAID_ADMIN_PASSWORD_HASH='$2a$10$...'
 ./online-mermaid --addr 0.0.0.0:8850
 ```
 
 #### 方式 B：nohup 后台运行
 ```bash
-export ONLINE_MERMAID_ADMIN_PASSWORD_HASH='$2a$10$...'
 nohup ./online-mermaid --addr 0.0.0.0:8850 > online-mermaid.log 2>&1 &
 ```
 
@@ -157,7 +154,7 @@ nohup ./online-mermaid --addr 0.0.0.0:8850 > online-mermaid.log 2>&1 &
    nano ~/.config/systemd/user/online-mermaid.service
    ```
 
-2. 写入以下内容（替换密码哈希与路径）：
+2. 写入以下内容：
    ```ini
    [Unit]
    Description=Online Mermaid Service
@@ -166,7 +163,6 @@ nohup ./online-mermaid --addr 0.0.0.0:8850 > online-mermaid.log 2>&1 &
    [Service]
    Type=simple
    ExecStart=%h/bin/online-mermaid --addr 0.0.0.0:8850 --db-path %h/.config/online-mermaid/mermaid.db
-   Environment="ONLINE_MERMAID_ADMIN_PASSWORD_HASH=$2a$10$..."
    Restart=always
    RestartSec=5s
 
@@ -199,7 +195,7 @@ nohup ./online-mermaid --addr 0.0.0.0:8850 > online-mermaid.log 2>&1 &
 | `--addr` | `ONLINE_MERMAID_ADDR` | `0.0.0.0:8850` | HTTP 服务监听地址 |
 | `--db-path` | `ONLINE_MERMAID_DB` | `~/.config/online-mermaid/mermaid.db` | SQLite 数据库持久化路径 |
 | `--admin-user` | `ONLINE_MERMAID_ADMIN_USERNAME` | `admin` | 管理员登录用户名 |
-| `--password-hash` | `ONLINE_MERMAID_ADMIN_PASSWORD_HASH` | 默认 `admin123` 哈希 | 管理员 bcrypt 密码哈希 |
+| `--password-hash` | `ONLINE_MERMAID_ADMIN_PASSWORD_HASH` | 首次启动默认 `Admin1984`（强制改密） | 可选，显式覆盖管理员 bcrypt 密码哈希 |
 | `--session-ttl` | `ONLINE_MERMAID_SESSION_TTL` | `72h` | 登录 Session 有效期 |
 | `--secure-cookie` | `ONLINE_MERMAID_SECURE_COOKIE` | `false` | 启用 HTTPS 部署时请开启该参数 |
 | - | `ONLINE_MERMAID_UPDATE_REPO` | `GreyRaphael/online_mermaid` | 自更新拉取的 GitHub 仓库 |

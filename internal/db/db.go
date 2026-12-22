@@ -42,6 +42,12 @@ func Open(dbPath string) (*DB, error) {
 
 func (db *DB) initSchema(ctx context.Context) error {
 	query := `
+	CREATE TABLE IF NOT EXISTS app_settings (
+		key TEXT PRIMARY KEY,
+		value TEXT NOT NULL,
+		updated_at DATETIME NOT NULL
+	);
+
 	CREATE TABLE IF NOT EXISTS diagrams (
 		id TEXT PRIMARY KEY,
 		title TEXT NOT NULL,

@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test'
 
+const e2ePasswordHash = '$2a$10$nhamRH6YaWi.iZqsUyClTe0qojBYuYwKYn.ddkahrplgls7KLwA5a'
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
@@ -11,7 +13,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   webServer: {
-    command: '../bin/online-mermaid --addr 127.0.0.1:18850 --db-path ../scratch/e2e-test.db',
+    command: `../bin/online-mermaid --addr 127.0.0.1:18850 --db-path ../scratch/e2e-test.db --password-hash '${e2ePasswordHash}'`,
     url: 'http://127.0.0.1:18850/api/auth/session',
     reuseExistingServer: false,
     timeout: 30_000,

@@ -8,6 +8,7 @@ import type {
 } from './types'
 
 export const AUTH_EXPIRED_EVENT = 'online-mermaid:auth-expired'
+export const PASSWORD_CHANGE_REQUIRED_EVENT = 'online-mermaid:password-change-required'
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers || {})
@@ -21,7 +22,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     credentials: 'same-origin',
   })
 
-  if (response.status === 401 && path !== '/api/auth/login' && path !== '/api/auth/session') {
+  if (response.status === 401 && path !== '/api/auth/login' && path !== '/api/auth/session' && path !== '/api/auth/change-password') {
     window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT))
   }
 
@@ -30,6 +31,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const payload = isJson ? await response.json().catch(() => null) : null
 
   if (!response.ok) {
+    if (response.status === 403 && payload?.code === 'password_change_required') {
+      window.dispatchEvent(new CustomEvent(PASSWORD_CHANGE_REQUIRED_EVENT))
+    }
     const message = payload?.message || `请求失败 (${response.status})`
     throw new Error(message)
   }
@@ -41,6 +45,16 @@ export async function login(username: string, password: string): Promise<Session
   return request<SessionResponse>('/api/auth/login', {
     method: 'POST',
     body: JSON.stringify({ username, password }),
+  })
+}
+
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string,
+): Promise<SessionResponse> {
+  return request<SessionResponse>('/api/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify({ currentPassword, newPassword }),
   })
 }
 

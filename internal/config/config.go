@@ -14,6 +14,8 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+const DefaultAdminPassword = "Admin1984"
+
 var (
 	Version   = "v1.1.2"
 	GitCommit = "dev"
@@ -46,9 +48,9 @@ type Config struct {
 	PasswordHash []byte
 	SessionTTL   time.Duration
 	SecureCookie bool
-	// UsingDefaultPassword is true when no password hash was configured and
-	// the built-in default ("admin123") is in effect.
-	UsingDefaultPassword bool
+	// HasExplicitPasswordHash is true when --password-hash or
+	// ONLINE_MERMAID_ADMIN_PASSWORD_HASH was explicitly provided.
+	HasExplicitPasswordHash bool
 }
 
 var ErrVersionRequested = errors.New("version requested")
@@ -83,20 +85,13 @@ func Parse(args []string) (Config, error) {
 		return Config{}, errors.New("admin username cannot be empty")
 	}
 
-	// If no password hash is provided, use default password "admin123" for quick start
-	if passwordHash == "" {
-		defaultHash, err := bcrypt.GenerateFromPassword([]byte("admin123"), bcrypt.DefaultCost)
-		if err != nil {
-			return Config{}, fmt.Errorf("generate default password hash: %w", err)
+	if passwordHash != "" {
+		if _, err := bcrypt.Cost([]byte(passwordHash)); err != nil {
+			return Config{}, fmt.Errorf("invalid bcrypt password hash: %w", err)
 		}
-		passwordHash = string(defaultHash)
-		cfg.UsingDefaultPassword = true
+		cfg.PasswordHash = []byte(passwordHash)
+		cfg.HasExplicitPasswordHash = true
 	}
-
-	if _, err := bcrypt.Cost([]byte(passwordHash)); err != nil {
-		return Config{}, fmt.Errorf("invalid bcrypt password hash: %w", err)
-	}
-	cfg.PasswordHash = []byte(passwordHash)
 
 	var err error
 	cfg.SessionTTL, err = time.ParseDuration(sessionTTL)
